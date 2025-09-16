@@ -9,12 +9,37 @@ class WordEmbeddings:
         self.vocab_size = 0
         self.words = []
 
-    def read(self, file_path, max_num_vector):
-        raise NotImplementedError
+    def read(self, file_path, max_num_vector=None):
+        """
+        Read word embeddings from file. This is a generic implementation that should be
+        overridden by specific embedding types for optimal performance.
+
+        :param str file_path: Path to the embeddings file
+        :param int max_num_vector: Maximum number of vectors to load. If None, load all vectors.
+        """
+        try:
+            from gensim.models import KeyedVectors
+        except ModuleNotFoundError:
+            raise ModuleNotFoundError('Missed gensim library. Install gensim by `pip install gensim`')
+
+        # Try to load as Word2Vec format first (most common)
+        try:
+            self.model = KeyedVectors.load_word2vec_format(file_path, binary=True, limit=max_num_vector)
+        except:
+            # If that fails, try text format
+            try:
+                self.model = KeyedVectors.load_word2vec_format(file_path, binary=False, no_header=True, limit=max_num_vector)
+            except:
+                # If both fail, try loading without header specification
+                self.model = KeyedVectors.load_word2vec_format(file_path, limit=max_num_vector)
+
+        self._read()
 
     def _read(self):
         self.words = [self.model.index_to_key[i] for i in range(len(self.model.index_to_key))]
-        self.emb_size = self.model[self.model.key_to_index[self.model.index_to_key[0]]]
+        # Get the dimensionality of the embeddings (length of the first word vector)
+        first_word = self.model.index_to_key[0]
+        self.emb_size = len(self.model[first_word])
         self.vocab_size = len(self.words)
 
     def download(self, model_path):
