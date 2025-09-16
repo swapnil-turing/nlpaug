@@ -9,8 +9,47 @@ class WordEmbeddings:
         self.vocab_size = 0
         self.words = []
 
-    def read(self, file_path, max_num_vector):
-        raise NotImplementedError
+    def read(self, file_path, max_num_vector=None):
+        """
+        Try to read embeddings using gensim KeyedVectors with best-effort format detection.
+        It will attempt the following in order:
+          1) word2vec binary format (binary=True)
+          2) word2vec text format with header (binary=False, no_header=False)
+          3) GloVe-style text format without header (binary=False, no_header=True)
+        After loading, initializes vocab/embedding metadata via _read().
+        """
+        try:
+            from gensim.models import KeyedVectors
+        except ModuleNotFoundError:
+            raise ModuleNotFoundError('Missed gensim library. Install transfomers by `pip install gensim`')
+
+        last_err = None
+        # 1) Try binary word2vec
+        try:
+            self.model = KeyedVectors.load_word2vec_format(file_path, binary=True, limit=max_num_vector)
+            super()._read()
+            return
+        except Exception as e:  # noqa: BLE001 - reattempt with other formats
+            last_err = e
+
+        # 2) Try text with header (standard .vec)
+        try:
+            self.model = KeyedVectors.load_word2vec_format(file_path, binary=False, limit=max_num_vector)
+            super()._read()
+            return
+        except Exception as e:  # noqa: BLE001 - reattempt with other formats
+            last_err = e
+
+        # 3) Try text without header (e.g., GloVe txt converted-on-the-fly)
+        try:
+            self.model = KeyedVectors.load_word2vec_format(file_path, binary=False, no_header=True, limit=max_num_vector)
+            super()._read()
+            return
+        except Exception as e:
+            last_err = e
+
+        # If all attempts failed, re-raise the last error for debuggability
+        raise last_err
 
     def _read(self):
         self.words = [self.model.index_to_key[i] for i in range(len(self.model.index_to_key))]
