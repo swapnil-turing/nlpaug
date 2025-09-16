@@ -118,3 +118,105 @@ def nucleus_sampling(data, p, replace=0, ascending=False, above=True):
         sorted_data[replace_idxes] = replace
 
     return sorted_data, idxes
+
+
+def temperature_sampling(data, temperature=1.0, replace=0, ascending=False):
+    """
+    Apply temperature sampling to input data. Higher temperatures lead to more randomness,
+    while lower temperatures make the distribution sharper.
+
+    :param numpy/tensor data: Input data (logits or unnormalized scores)
+    :param float temperature: Temperature parameter. Default is 1.0 (no change).
+        Values > 1.0 increase randomness, values < 1.0 decrease randomness.
+    :param float replace: Default value is 0. If value is provided, input data will be replaced by this value
+        if data does not meet the temperature criteria.
+    :param bool ascending: Return ascending order or descending order.
+    :return: numpy/tensor Filtered result with temperature applied
+    """
+    if isinstance(data, np.ndarray):
+        return temperature_sampling_numpy(data, temperature, replace, ascending)
+    if isinstance(data, torch.Tensor):
+        return temperature_sampling_pytorch(data, temperature, replace, ascending)
+    raise ValueError("Only support numpy or pytorch's tensor while {} is provided".format(type(data)))
+
+
+def temperature_sampling_numpy(data, temperature=1.0, replace=0, ascending=False):
+    """
+    Apply temperature sampling to numpy array data.
+
+    :param numpy data: Input data (logits or unnormalized scores)
+    :param float temperature: Temperature parameter. Default is 1.0 (no change).
+    :param float replace: Default value is 0. If value is provided, input data will be replaced by this value
+        if data does not meet the temperature criteria.
+    :param bool ascending: Return ascending order or descending order.
+    :return: numpy Filtered result with temperature applied
+    """
+    if temperature <= 0:
+        raise ValueError("Temperature must be positive, got {}".format(temperature))
+
+    # Apply temperature scaling to logits
+    scaled_data = data / temperature
+
+    # Convert to probabilities using softmax
+    exp_data = np.exp(scaled_data - np.max(scaled_data))  # Numerical stability
+    probabilities = exp_data / np.sum(exp_data)
+
+    # Sort data and probabilities
+    sort_order = np.argsort(probabilities)
+    if not ascending:
+        sort_order = sort_order[::-1]
+
+    sorted_probs = probabilities[sort_order]
+    sorted_data = data[sort_order]
+    sorted_indices = sort_order
+
+    if replace is not None:
+        # Replace low probability values
+        # Use a threshold based on the temperature (lower temp = stricter threshold)
+        threshold = 0.01 * temperature  # Adaptive threshold based on temperature
+        replace_mask = sorted_probs < threshold
+        sorted_data[replace_mask] = replace
+
+        # Return indices of non-replaced values
+        valid_indices = sorted_indices[~replace_mask]
+        return sorted_data, valid_indices
+
+    return sorted_data, sorted_indices
+
+
+def temperature_sampling_pytorch(data, temperature=1.0, replace=0, ascending=False):
+    """
+    Apply temperature sampling to PyTorch tensor data.
+
+    :param tensor data: Input data (logits or unnormalized scores)
+    :param float temperature: Temperature parameter. Default is 1.0 (no change).
+    :param float replace: Default value is 0. If value is provided, input data will be replaced by this value
+        if data does not meet the temperature criteria.
+    :param bool ascending: Return ascending order or descending order.
+    :return: tensor Filtered result with temperature applied
+    """
+    if temperature <= 0:
+        raise ValueError("Temperature must be positive, got {}".format(temperature))
+
+    # Apply temperature scaling to logits
+    scaled_data = data / temperature
+
+    # Convert to probabilities using softmax
+    probabilities = F.softmax(scaled_data, dim=-1)
+
+    # Sort data and probabilities
+    sorted_probs, sorted_indices = torch.sort(probabilities, descending=not ascending)
+    sorted_data = data[sorted_indices]
+
+    if replace is not None:
+        # Replace low probability values
+        # Use a threshold based on the temperature (lower temp = stricter threshold)
+        threshold = 0.01 * temperature  # Adaptive threshold based on temperature
+        replace_mask = sorted_probs < threshold
+        sorted_data[replace_mask] = replace
+
+        # Return indices of non-replaced values
+        valid_indices = sorted_indices[~replace_mask]
+        return sorted_data, valid_indices
+
+    return sorted_data, sorted_indices
