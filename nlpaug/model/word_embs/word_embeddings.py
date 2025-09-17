@@ -17,7 +17,7 @@ class WordEmbeddings:
         self.emb_size = self.model[self.model.key_to_index[self.model.index_to_key[0]]]
         self.vocab_size = len(self.words)
 
-    def download(self, model_path):
+    def download_1(self, model_path):
         raise NotImplementedError
 
     def get_vocab(self):
